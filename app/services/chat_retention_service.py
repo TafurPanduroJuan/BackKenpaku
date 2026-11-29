@@ -6,7 +6,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.db.models import ChatLog
+from app.db.models import ChatLog, MLPrediction
 from app.services.cron_service import to_utc
 
 logger = logging.getLogger(__name__)
@@ -32,6 +32,7 @@ def purge_old_chat_logs(
             "cutoff": None,
             "conversaciones_eliminadas": 0,
             "mensajes_eliminados": 0,
+            "predicciones_eliminadas": 0,
             "dry_run": dry_run,
             "detail": "Purga desactivada",
         }
@@ -56,10 +57,30 @@ def purge_old_chat_logs(
         conversaciones_elegibles = len(rows)
         mensajes_elegibles = sum(r.num_mensajes for r in rows)
 
+        eligible_convs_sub = (
+            select(ChatLog.id_conversacion)
+            .group_by(ChatLog.id_conversacion)
+            .having(func.max(ChatLog.timestamp) < cutoff)
+        )
+        eligible_chat_log_ids_sub = select(ChatLog.id).where(ChatLog.id_conversacion.in_(eligible_convs_sub))
+        all_existing_chat_log_ids_sub = select(ChatLog.id)
+
+        pred_query = (
+            select(func.count(MLPrediction.id))
+            .where(MLPrediction.created_at < cutoff)
+            .where(
+                (MLPrediction.origen != "chat")
+                | (~MLPrediction.chat_log_id.in_(all_existing_chat_log_ids_sub))
+                | (MLPrediction.chat_log_id.in_(eligible_chat_log_ids_sub))
+            )
+        )
+        predicciones_elegibles = db.scalar(pred_query) or 0
+
         logger.info(
-            "Purga de chat logs (dry_run): %d conversaciones y %d mensajes elegibles para purga (cutoff=%s)",
+            "Purga de chat logs (dry_run): %d conversaciones, %d mensajes y %d predicciones elegibles (cutoff=%s)",
             conversaciones_elegibles,
             mensajes_elegibles,
+            predicciones_elegibles,
             cutoff.isoformat(),
         )
 
@@ -69,6 +90,7 @@ def purge_old_chat_logs(
             "cutoff": cutoff.isoformat(),
             "conversaciones_eliminadas": conversaciones_elegibles,
             "mensajes_eliminados": mensajes_elegibles,
+            "predicciones_eliminadas": predicciones_elegibles,
             "dry_run": True,
         }
 
@@ -118,11 +140,35 @@ def purge_old_chat_logs(
         cutoff.isoformat(),
     )
 
+    # Purgar ml_predictions anteriores al corte
+    # Para origen="chat": solo si su conversación ya fue purgada (su chat_log_id no existe en chat_logs)
+    all_existing_chat_log_ids_sub = select(ChatLog.id)
+    del_pred_stmt = (
+        delete(MLPrediction)
+        .where(MLPrediction.created_at < cutoff)
+        .where(
+            (MLPrediction.origen != "chat")
+            | (~MLPrediction.chat_log_id.in_(all_existing_chat_log_ids_sub))
+        )
+        .execution_options(synchronize_session=False)
+    )
+    del_pred_res = db.execute(del_pred_stmt)
+    db.commit()
+    predicciones_eliminadas = (
+        del_pred_res.rowcount if del_pred_res.rowcount and del_pred_res.rowcount >= 0 else 0
+    )
+
+    logger.info(
+        "Purga de predicciones completada: %d predicciones eliminadas",
+        predicciones_eliminadas,
+    )
+
     return {
         "success": True,
         "retention_days": retention_days,
         "cutoff": cutoff.isoformat(),
         "conversaciones_eliminadas": conversaciones_eliminadas,
         "mensajes_eliminados": mensajes_eliminados,
+        "predicciones_eliminadas": predicciones_eliminadas,
         "dry_run": False,
     }

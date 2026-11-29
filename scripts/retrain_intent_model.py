@@ -130,6 +130,9 @@ def main():
                     help="CSV con mensajes reales etiquetados (columna intencion_gold). Repetible.")
     ap.add_argument("--base-simulado", default=str(ROOT / "ml_training/datos/dataset_base_intencion_kenpaku.csv"),
                     help="Dataset del APF3 del que se toman SOLO las filas simuladas.")
+    default_holdout = str(ROOT / "ml_training/datos/holdout_real_30.csv")
+    ap.add_argument("--holdout", default=default_holdout if Path(default_holdout).exists() else None,
+                    help="CSV del conjunto reservado (holdout) a excluir del entrenamiento.")
     ap.add_argument("--out", default=str(ROOT / "app/ml/model_candidate"), help="Carpeta del modelo candidato.")
     args = ap.parse_args()
 
@@ -138,6 +141,20 @@ def main():
     sim = cargar_simulados(args.base_simulado)
     df = pd.concat([real, sim], ignore_index=True)
     n0 = len(df)
+
+    holdout_ids = []
+    if args.holdout and Path(args.holdout).exists():
+        d_hold = pd.read_csv(args.holdout)
+        holdout_ids = [str(x) for x in d_hold["id"].dropna().tolist()]
+        h_norm_set = set(d_hold["mensaje_texto"].dropna().map(_norm))
+        h_ids_set = set(holdout_ids)
+        n_pre_holdout = len(df)
+        df["_id_str"] = df["id"].astype(str)
+        df["_norm_temp"] = df["mensaje_texto"].map(_norm)
+        df = df[~df["_id_str"].isin(h_ids_set) & ~df["_norm_temp"].isin(h_norm_set)]
+        df = df.drop(columns=["_id_str", "_norm_temp"]).reset_index(drop=True)
+        print(f"  holdout ({len(holdout_ids)} ids): excluidas {n_pre_holdout - len(df)} filas coincidentes con el conjunto reservado")
+
     df["_norm"] = df["mensaje_texto"].map(_norm)
     df = df[df["mensaje_texto"].notna() & (df["mensaje_texto"].str.strip() != "")]
     # Duplicados: los botones sugeridos del chat repiten textos; se conserva la primera aparición (evita fuga train/test)
@@ -231,6 +248,8 @@ def main():
             "fecha_entrenamiento": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
             "advertencia": f"Entrenado con {int((df.origen == 'real').sum())} mensajes reales + "
                            f"{int((df.origen == 'simulado').sum())} simulados; resultados indicativos hasta validar con más chats reales."}
+    if holdout_ids:
+        meta["holdout_ids"] = holdout_ids
     (out / "intent_model_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     tabla.round(4).to_csv(out / "tabla_prueba.csv")
     print(f"  guardado en {out}  ({(out / 'intent_model.joblib').stat().st_size / 1024:.0f} KB)")

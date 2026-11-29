@@ -125,7 +125,7 @@ def test_si_falla_la_carga_del_modelo_el_chat_responde(client, db_session, monke
 def test_el_modelo_predice_sobre_texto_anonimizado(monkeypatch):
     vistos = {}
 
-    def espia(registro):
+    def espia(registro, *args, **kwargs):
         vistos.update(registro)
 
     monkeypatch.setattr(rag_service, "predecir_intencion_o_none", espia)

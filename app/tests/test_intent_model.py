@@ -1,6 +1,6 @@
 from app.services.intent_model import predecir_intencion
 
-CAMPOS = {"intencion_id", "intencion", "probabilidad", "baja_confianza", "accion"}
+CAMPOS = {"intencion_id", "intencion", "probabilidad", "baja_confianza", "accion", "modelo_version", "umbral_usado"}
 
 
 def test_prediccion_reclamo():
