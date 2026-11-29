@@ -4,7 +4,7 @@ import re
 import time
 import unicodedata
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 from uuid import UUID
@@ -289,7 +289,8 @@ def _save_chat_logs(
     assistant_log = ChatLog(
         id=assistant_log_id,
         id_conversacion=conversation_id,
-        timestamp=ts_now,
+        # 1 ms después: el historial (BD y pantalla) ordena por esta hora; si empata, el orden se pierde.
+        timestamp=ts_now + timedelta(milliseconds=1),
         rol=ChatRolEnum.assistant,
         mensaje_texto=assistant_message,
         longitud_mensaje=len(assistant_message),
@@ -404,7 +405,8 @@ def process_chat_rag(db: Session, chat_in: ChatRequest, client_ip: Optional[str]
         if settings_row and settings_row.umbral_confianza is not None:
             umbral = float(settings_row.umbral_confianza)
     except Exception:
-        pass
+        logger.exception("No se pudo leer ml_settings; se usa el umbral del modelo")
+        db.rollback()  # en PostgreSQL, sin esto las consultas siguientes fallan
 
     t0 = time.perf_counter()
     intent = predict_message_intent(message, umbral=umbral)

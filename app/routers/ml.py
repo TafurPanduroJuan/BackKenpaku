@@ -28,7 +28,7 @@ def clasificar_intencion(payload: IntentRequest, db: Session = Depends(get_db)):
         if settings_row and settings_row.umbral_confianza is not None:
             umbral = float(settings_row.umbral_confianza)
     except Exception:
-        pass
+        db.rollback()
 
     safe_text = anonymize_text(payload.mensaje_texto)
     ts_entrada = payload.timestamp or datetime.now(timezone.utc).isoformat()
