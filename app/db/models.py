@@ -343,6 +343,8 @@ class ChatLog(Base):
     # Predicción del modelo de ML (APF3). NULL = mensaje del asistente o modelo no disponible.
     intencion_modelo = Column(Integer, nullable=True)
     probabilidad_modelo = Column(Float, nullable=True)
+    modelo_version = Column(String(64), nullable=True)
+    umbral_usado = Column(Float, nullable=True)
 
 
 class Claim(Base):
@@ -410,3 +412,69 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     rol = Column(Enum(UserRolEnum), default=UserRolEnum.admin, nullable=False)
     activo = Column(Boolean, default=True, nullable=False)
+
+
+class MLSettings(Base):
+    __tablename__ = "ml_settings"
+
+    id = Column(Integer, primary_key=True, default=1)
+    umbral_confianza = Column(Float, nullable=True)  # null = usar el del meta
+    umbral_revision = Column(Float, nullable=False, default=0.80)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    updated_by = Column(String(150), nullable=True)
+
+
+class MLPrediction(Base):
+    __tablename__ = "ml_predictions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+        index=True,
+    )
+    origen = Column(String(20), nullable=False)  # "chat" | "api" | "probador" | "reservados"
+    chat_log_id = Column(UUID(as_uuid=True), nullable=True, index=True)  # sin FK
+    mensaje_texto = Column(Text, nullable=False)
+    timestamp_entrada = Column(String(50), nullable=False)
+    longitud_mensaje = Column(Integer, nullable=False)
+    contiene_palabra_clave_producto = Column(Boolean, default=False, nullable=False)
+    intencion_id = Column(Integer, nullable=True)
+    probabilidad = Column(Float, nullable=True)
+    baja_confianza = Column(Boolean, nullable=True)
+    accion = Column(String(100), nullable=True)
+    modelo_version = Column(String(64), nullable=True)
+    umbral_usado = Column(Float, nullable=True)
+    fuente = Column(String(30), nullable=False)  # "modelo" | "regla_respaldo" | "sin_prediccion"
+    latencia_ms = Column(Float, nullable=True)
+
+
+class MLEtiqueta(Base):
+    __tablename__ = "ml_etiquetas"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    chat_log_id = Column(UUID(as_uuid=True), unique=True, nullable=False, index=True)
+    id_conversacion = Column(UUID(as_uuid=True), nullable=False, index=True)
+    timestamp_mensaje = Column(DateTime(timezone=True), nullable=True)
+    mensaje_texto = Column(Text, nullable=False)
+    longitud_mensaje = Column(Integer, nullable=False)
+    contiene_palabra_clave_producto = Column(Boolean, default=False, nullable=False)
+    intencion_regla_actual = Column(Integer, nullable=False)
+    intencion_modelo = Column(Integer, nullable=True)
+    probabilidad_modelo = Column(Float, nullable=True)
+    modelo_version = Column(String(64), nullable=True)
+    intencion_gold = Column(Integer, nullable=False)
+    nota = Column(Text, nullable=True)
+    etiquetado_por = Column(String(150), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )

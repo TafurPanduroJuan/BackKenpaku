@@ -1,11 +1,15 @@
+import logging
 import math
 import re
+import time
 import unicodedata
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 from uuid import UUID
+
+logger = logging.getLogger(__name__)
 from sqlalchemy.orm import Session
 from app.core.catalog_vocabulary import normalize_terms
 from app.core.config import settings
@@ -101,21 +105,28 @@ INTENT_RECLAMO = 2
 INTENT_COMPRA = 3
 
 
-def predict_message_intent(message: str) -> Optional[Dict[str, Any]]:
+def predict_message_intent(message: str, umbral: Optional[float] = None) -> Optional[Dict[str, Any]]:
     """Predice la intención con el modelo de ML (APF3). None si el modelo está apagado o no disponible.
 
     Se predice sobre el texto ANONIMIZADO, igual que como se guarda en chat_logs y como se entrenó el modelo
     (los códigos de proforma KP-… aparecen como [DNI]; el modelo usa esa señal).
     """
     safe_message = anonymize_text(message)
-    return predecir_intencion_o_none(
+    ts_entrada = datetime.now(timezone.utc).isoformat()
+    res = predecir_intencion_o_none(
         {
             "mensaje_texto": safe_message,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": ts_entrada,
             "longitud_mensaje": len(safe_message),
             "contiene_palabra_clave_producto": contains_product_keyword(message),
-        }
+        },
+        umbral=umbral,
     )
+    if res is not None:
+        res["timestamp_entrada"] = ts_entrada
+        res["safe_message"] = safe_message
+        res["fuente"] = "modelo"
+    return res
 
 
 def _intent_is(intent: Optional[Dict[str, Any]], clase: int) -> bool:
@@ -255,31 +266,72 @@ def _save_chat_logs(
 ) -> None:
     safe_message = anonymize_text(user_message)
     has_product_keyword = contains_product_keyword(user_message)
-    db.add_all(
-        [
-            ChatLog(
-                id_conversacion=conversation_id,
-                rol=ChatRolEnum.user,
-                mensaje_texto=safe_message,
-                longitud_mensaje=len(safe_message),
-                contiene_palabra_clave_producto=has_product_keyword,
-                # Regla de palabras clave (línea base). La predicción del modelo va en columnas aparte.
-                intencion_etiquetada=classify_intention(user_message),
-                intencion_modelo=intent["intencion_id"] if intent else None,
-                probabilidad_modelo=intent["probabilidad"] if intent else None,
-                fuera_de_alcance=fuera_de_alcance,
-            ),
-            ChatLog(
-                id_conversacion=conversation_id,
-                rol=ChatRolEnum.assistant,
-                mensaje_texto=assistant_message,
-                longitud_mensaje=len(assistant_message),
-                contiene_palabra_clave_producto=has_product_keyword,
-                fuera_de_alcance=fuera_de_alcance,
-            ),
-        ]
+    user_log_id = uuid.uuid4()
+    assistant_log_id = uuid.uuid4()
+    ts_now = datetime.now(timezone.utc)
+
+    user_log = ChatLog(
+        id=user_log_id,
+        id_conversacion=conversation_id,
+        timestamp=ts_now,
+        rol=ChatRolEnum.user,
+        mensaje_texto=safe_message,
+        longitud_mensaje=len(safe_message),
+        contiene_palabra_clave_producto=has_product_keyword,
+        # Regla de palabras clave (línea base). La predicción del modelo va en columnas aparte.
+        intencion_etiquetada=classify_intention(user_message),
+        intencion_modelo=intent["intencion_id"] if intent else None,
+        probabilidad_modelo=intent["probabilidad"] if intent else None,
+        modelo_version=intent.get("modelo_version") if intent else None,
+        umbral_usado=intent.get("umbral_usado") if intent else None,
+        fuera_de_alcance=fuera_de_alcance,
     )
+    assistant_log = ChatLog(
+        id=assistant_log_id,
+        id_conversacion=conversation_id,
+        timestamp=ts_now,
+        rol=ChatRolEnum.assistant,
+        mensaje_texto=assistant_message,
+        longitud_mensaje=len(assistant_message),
+        contiene_palabra_clave_producto=has_product_keyword,
+        fuera_de_alcance=fuera_de_alcance,
+    )
+    db.add_all([user_log, assistant_log])
     db.commit()
+
+    # Registro en ml_predictions (un fallo de registro nunca debe romper el chat)
+    try:
+        from app.db.models import MLPrediction
+
+        ts_entrada = (intent.get("timestamp_entrada") if intent else None) or ts_now.isoformat()
+        fuente = intent.get("fuente", "modelo") if intent else "sin_prediccion"
+
+        pred = MLPrediction(
+            id=uuid.uuid4(),
+            created_at=ts_now,
+            origen="chat",
+            chat_log_id=user_log_id,
+            mensaje_texto=safe_message,
+            timestamp_entrada=ts_entrada,
+            longitud_mensaje=len(safe_message),
+            contiene_palabra_clave_producto=has_product_keyword,
+            intencion_id=intent.get("intencion_id") if intent else None,
+            probabilidad=intent.get("probabilidad") if intent else None,
+            baja_confianza=intent.get("baja_confianza") if intent else None,
+            accion=intent.get("accion") if intent else None,
+            modelo_version=intent.get("modelo_version") if intent else None,
+            umbral_usado=intent.get("umbral_usado") if intent else None,
+            fuente=fuente,
+            latencia_ms=intent.get("latencia_ms") if intent else None,
+        )
+        db.add(pred)
+        db.commit()
+    except Exception:
+        logger.exception("No se pudo registrar la predicción en ml_predictions")
+        try:
+            db.rollback()
+        except Exception:
+            pass
 
 
 def _quote_followup_question(missing_fields: List[str]) -> str:
@@ -345,7 +397,21 @@ def process_chat_rag(db: Session, chat_in: ChatRequest, client_ip: Optional[str]
     Si el modelo no está disponible, el flujo es idéntico al anterior (no se rompe nada).
     """
     message = chat_in.message.strip()
-    intent = predict_message_intent(message)
+    umbral = None
+    try:
+        from app.db.models import MLSettings
+        settings_row = db.query(MLSettings).filter(MLSettings.id == 1).first()
+        if settings_row and settings_row.umbral_confianza is not None:
+            umbral = float(settings_row.umbral_confianza)
+    except Exception:
+        pass
+
+    t0 = time.perf_counter()
+    intent = predict_message_intent(message, umbral=umbral)
+    latencia_ms = round((time.perf_counter() - t0) * 1000, 2)
+    if intent:
+        intent["latencia_ms"] = latencia_ms
+
     response = _process_chat_core(db, chat_in, client_ip=client_ip, intent=intent)
     response.intent = intent
 

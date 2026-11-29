@@ -21,10 +21,11 @@ def upgrade() -> None:
     inspector = Inspector.from_engine(conn)
     existing_cols = [c['name'] for c in inspector.get_columns('orders')]
 
-    # 1. Agregar valores faltantes al ENUM orderestadoenum si no existen
-    enum_values = ['flete_cotizado', 'despachado', 'listo_para_recojo']
-    for val in enum_values:
-        op.execute(sa.text(f"ALTER TYPE orderestadoenum ADD VALUE IF NOT EXISTS '{val}'"))
+    # 1. Agregar valores faltantes al ENUM orderestadoenum si no existen (solo PostgreSQL)
+    if conn.dialect.name == "postgresql":
+        enum_values = ['flete_cotizado', 'despachado', 'listo_para_recojo']
+        for val in enum_values:
+            op.execute(sa.text(f"ALTER TYPE orderestadoenum ADD VALUE IF NOT EXISTS '{val}'"))
 
     # 2. Agregar columnas faltantes en orders de forma segura e idempotente
     if 'costo_flete' not in existing_cols:
