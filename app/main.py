@@ -17,6 +17,7 @@ from app.routers import (
     cron,
     health,
     ml,
+    ml_admin,
     orders,
     products,
     quotes,
@@ -124,6 +125,7 @@ app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(cron.router)
 app.include_router(ml.router)
+app.include_router(ml_admin.router)
 
 @app.get("/", include_in_schema=False)
 def root():

@@ -27,6 +27,8 @@ class ChatLogResponse(BaseModel):
     fuera_de_alcance: bool = False
     intencion_modelo: Optional[int] = None
     probabilidad_modelo: Optional[float] = None
+    modelo_version: Optional[str] = None
+    umbral_usado: Optional[float] = None
 
     model_config = ConfigDict(from_attributes=True)
 
