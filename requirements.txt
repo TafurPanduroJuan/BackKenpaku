@@ -6,7 +6,7 @@ sqlalchemy>=2.0.28,<2.1
 alembic>=1.13.0
 psycopg2-binary>=2.9.9
 asyncpg>=0.29.0
-numpy>=1.26
+numpy>=2.4.6
 python-jose[cryptography]>=3.3.0
 pgvector>=0.2.5
 bcrypt>=4.0.1
@@ -18,7 +18,8 @@ pytest-asyncio>=0.23.0
 ruff>=0.3.0
 email-validator>=2.0.0
 
-# Modelo de intención del chat (APF3): mismas versiones con las que se entrenó el modelo
-pandas==3.0.6
-scikit-learn==1.9.1
+# Modelo de intención del chat: mismas versiones con las que se entrenó el modelo
+pandas==2.2.3
+scikit-learn==1.6.1
 joblib==1.6.0
+matploblib
