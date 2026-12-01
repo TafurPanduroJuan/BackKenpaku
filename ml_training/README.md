@@ -4,7 +4,6 @@
 - `datos/dataset_base_intencion_kenpaku.csv`: dataset del APF3; del que solo se usan las filas simuladas.
 - Flujo: `scripts/export_chat_logs.py` → etiquetar `intencion_gold` a mano → `scripts/retrain_intent_model.py`.
 - Guardar los CSV etiquetados nuevos aquí como `ml_training/<nombre>_etiquetados.csv`.
-- Si el repositorio es público, considera no subir CSV con chats reales (están anonimizados, pero son conversaciones de clientes).
 
 > ⚠️ **Advertencia sobre retención de datos**: Los mensajes de `chat_logs` y el registro de `ml_predictions` en la base de datos se purgan automáticamente tras los días de retención configurados (`CHAT_LOG_RETENTION_DAYS`, por defecto 90 días). Por ello, es necesario exportar los mensajes periódicamente con `scripts/export_chat_logs.py` o etiquetarlos desde el Panel IA antes de que venzan.
 >
