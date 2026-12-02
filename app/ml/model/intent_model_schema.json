@@ -1,0 +1,121 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Modelo de intención del chat de Kenpaku",
+  "modelo_version": "64f6599c182f",
+  "entrada": {
+    "type": "object",
+    "required": [
+      "mensaje_texto"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "mensaje_texto": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500,
+        "description": "Texto ya anonimizado; no puede estar vacío (el backend responde 422)"
+      },
+      "timestamp": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "ISO 8601 en UTC; si falta no hay dato de horario"
+      },
+      "longitud_mensaje": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "description": "Largo del texto; el backend lo recalcula"
+      },
+      "contiene_palabra_clave_producto": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Si falta se calcula del texto"
+      }
+    }
+  },
+  "salida": {
+    "type": "object",
+    "required": [
+      "intencion_id",
+      "intencion",
+      "probabilidad",
+      "baja_confianza",
+      "accion"
+    ],
+    "properties": {
+      "intencion_id": {
+        "type": "integer",
+        "enum": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "intencion": {
+        "type": "string",
+        "enum": [
+          "Consulta general",
+          "Cotización/Precio",
+          "Reclamo/Soporte",
+          "Compra firme"
+        ]
+      },
+      "probabilidad": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "baja_confianza": {
+        "type": "boolean"
+      },
+      "accion": {
+        "type": "string",
+        "enum": [
+          "responder_con_asesor_ia",
+          "ofrecer_proforma_y_registrar_cotizacion",
+          "derivar_a_humano_por_whatsapp_y_alertar_telegram",
+          "alerta_prioritaria_al_administrador"
+        ]
+      },
+      "modelo_version": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "12 primeros caracteres del SHA-256 del joblib"
+      },
+      "umbral_usado": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    }
+  },
+  "umbral_confianza": {
+    "por_defecto": 0.5,
+    "rango": [
+      0.0,
+      1.0
+    ],
+    "configurable": "Panel IA (tabla ml_settings) sin reentrenar; bajo el umbral la acción es responder_con_asesor_ia"
+  },
+  "clases": {
+    "0": "Consulta general",
+    "1": "Cotización/Precio",
+    "2": "Reclamo/Soporte",
+    "3": "Compra firme"
+  },
+  "acciones": {
+    "0": "responder_con_asesor_ia",
+    "1": "ofrecer_proforma_y_registrar_cotizacion",
+    "2": "derivar_a_humano_por_whatsapp_y_alertar_telegram",
+    "3": "alerta_prioritaria_al_administrador"
+  }
+}
